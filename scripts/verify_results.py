@@ -2,7 +2,8 @@
 """验证闭环（阶段三）：机械化质量关卡，执行完自动检验结果对不对。
 
 不靠 agent 自称"完成了"，而是用可复现的检查规则判定，输出验证报告：
-    python verify_results.py --src ./out --ids id1,id2 [--html 阅读版.html]
+    python verify_results.py --src ./out --ids id1,id2 \
+        [--html 阅读版.html] [--summary 分析总结.md]
 
 检查项（全部机械化，任何一项不过即 exit 1）：
   1. 覆盖率     —— 请求的每个 id 都有 NN_<id>/ 目录
@@ -11,6 +12,9 @@
   4. 编码合法   —— UTF-8 可读、无替换字符乱码
   5. 缓存一致   —— .done.json 与磁盘文件一一对应（无幽灵记录/漏记）
   6. HTML 完整  —— （可选）存在、>10KB、含 <article 数量 == 条目数
+  7. 分析总结   —— （可选）存在、>=500字、含分级标记（🌟/重要+一般）、
+                   含行动建议。只交提取产物不算完成任务——本项就是
+                   用来拦"漏掉分析总结+重要性判断"的机械关卡。
 
 产物: <src>/验证报告.json（机器可读）+ 控制台逐项结果
 """
@@ -49,7 +53,21 @@ def check_item(item_dir):
     return ok, checks
 
 
-def verify(src, ids, html_path=None):
+def check_summary(path):
+    """分析总结机械化检查：存在、够长、含分级标记。返回 (ok, dict)。"""
+    h = {"exists": os.path.exists(path)}
+    if not h["exists"]:
+        return False, h
+    text = open(path, encoding="utf-8").read()
+    h["size_bytes"] = os.path.getsize(path)
+    h["min_chars"] = len(text) >= 500
+    h["has_tiers"] = ("🌟" in text or "重要" in text) and "一般" in text
+    h["has_action"] = ("行动" in text or "建议" in text)
+    h["ok"] = h["min_chars"] and h["has_tiers"] and h["has_action"]
+    return h["ok"], h
+
+
+def verify(src, ids, html_path=None, summary_path=None):
     results = {"pass": True, "items": [], "html": None}
     covered = {}
     for d in sorted(os.listdir(src)):
@@ -110,6 +128,27 @@ def verify(src, ids, html_path=None):
         if not h["ok"]:
             results["pass"] = False
 
+    # 分析总结检查（可选但强烈建议：只交提取产物不算完成任务）
+    if summary_path:
+        s_ok, s = check_summary(summary_path)
+        results["summary"] = s
+        if not s["exists"]:
+            note = "文件缺失"
+        elif s_ok:
+            note = f"{s['size_bytes']} 字节 / 分级✓ / 行动建议✓"
+        else:
+            parts = [f"{s['size_bytes']} 字节"]
+            if not s["has_tiers"]:
+                parts.append("缺分级(🌟/重要/一般)")
+            if not s["has_action"]:
+                parts.append("缺行动建议")
+            if not s["min_chars"]:
+                parts.append("内容过短(<500字)")
+            note = " / ".join(parts)
+        table.append(("分析总结", "✅" if s_ok else "❌", note))
+        if not s_ok:
+            results["pass"] = False
+
     results["report_path"] = os.path.join(src, "验证报告.json")
     json.dump(results, open(results["report_path"], "w", encoding="utf-8"),
               ensure_ascii=False, indent=1)
@@ -130,9 +169,11 @@ def main():
     ap.add_argument("--src", required=True)
     ap.add_argument("--ids", required=True, help="逗号分隔的请求条目 id")
     ap.add_argument("--html", default=None)
+    ap.add_argument("--summary", default=None,
+                    help="分析总结 md 路径（检查分级/行动建议，缺了不给过）")
     args = ap.parse_args()
     ids = [x.strip() for x in args.ids.split(",") if x.strip()]
-    ok = verify(args.src, ids, args.html)
+    ok = verify(args.src, ids, args.html, summary_path=args.summary)
     raise SystemExit(0 if ok else 1)
 
 
