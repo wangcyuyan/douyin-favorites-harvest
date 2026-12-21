@@ -94,10 +94,7 @@ def launch_firefox(p, *, headless=False, state=None):
     - 只在显式传入 state 路径时加载本工具自己保存的扫码会话；
     - 首次登录必须 headless=False，让用户在窗口中看到二维码。
     """
-    browser = p.firefox.launch(
-        headless=bool(headless),
-        firefox_user_prefs={"media.volume_scale": 0.0},
-    )
+    browser = p.firefox.launch(headless=bool(headless))
     ctx_kwargs = {
         "viewport": {"width": 1440, "height": 900},
         "locale": "zh-CN",
