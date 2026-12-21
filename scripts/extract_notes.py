@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""图文帖正文提取（断点续跑 + 风控自动退避 + 配图下载 + 可选OCR）。
+"""图文帖正文提取（Firefox；断点续跑 + 风控自动退避 + 配图下载 + 可选OCR）。
 
 用法:
     python extract_notes.py --ids <id1,id2,...> [--out ./out] [--state <state.json>]
@@ -16,10 +16,14 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-DEFAULT_STATE = os.path.join(os.path.expanduser("~"), ".workbuddy", ".cache",
-                             "douyin-favorites-harvest", "state.json")
+from common import (
+    DEFAULT_STATE,
+    MEDIA_UA,
+    launch_firefox,
+    require_state,
+    save_state_secure,
+)
+
 COOLDOWN_SEC = 90       # 风控退避冷却时长
 BACKOFF_AFTER = 2       # 连续失败 N 次触发冷却
 
@@ -125,7 +129,7 @@ def download_images(img_urls, out_dir):
     for k, src in enumerate(imgs, 1):
         try:
             with httpx.stream("GET", src, headers={
-                    "Referer": "https://www.douyin.com/", "User-Agent": UA},
+                    "Referer": "https://www.douyin.com/", "User-Agent": MEDIA_UA},
                     timeout=60, follow_redirects=True) as r:
                 r.raise_for_status()
                 ctype = r.headers.get("content-type", "")
@@ -192,13 +196,15 @@ def extract_one(page_state, vid, out_dir, max_attempts=5):
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="抖音图文帖正文提取（Firefox）")
     ap.add_argument("--ids", default=None)
     ap.add_argument("--from-list", default=None)
     ap.add_argument("--author", default=None)
     ap.add_argument("--limit", type=int, default=8)
     ap.add_argument("--out", default="./douyin_favorites/notes")
     ap.add_argument("--state", default=DEFAULT_STATE)
+    ap.add_argument("--headless", action="store_true",
+                    help="可选：登录后无头运行 Firefox（首次扫码必须不带此参数）")
     args = ap.parse_args()
 
     ids = []
@@ -212,9 +218,7 @@ def main():
     if not ids:
         log("❌ 未指定 --ids 或 --from-list")
         raise SystemExit(2)
-    if not os.path.exists(args.state):
-        log("❌ 登录态不存在，先跑 export_login_state.py")
-        raise SystemExit(2)
+    require_state(args.state)
 
     os.makedirs(args.out, exist_ok=True)
     done_path = os.path.join(args.out, ".done.json")
@@ -232,14 +236,7 @@ def main():
         return
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel="chrome", headless=True,
-                                    args=["--disable-blink-features=AutomationControlled",
-                                          "--no-sandbox", "--mute-audio"])
-        ctx = browser.new_context(viewport={"width": 1440, "height": 900},
-                                  locale="zh-CN", user_agent=UA,
-                                  storage_state=args.state)
-        ctx.add_init_script(
-            "Object.defineProperty(navigator,'webdriver',{get:()=>undefined});")
+        browser, ctx = launch_firefox(p, headless=args.headless, state=args.state)
         page = ctx.new_page()
         warmup(page)
         ps = {"page": page, "real_urls": [], "img_urls": []}
@@ -274,7 +271,7 @@ def main():
                     consec_fail = 0
                 elif i < len(todo):
                     time.sleep(4)
-        ctx.storage_state(path=args.state)
+        save_state_secure(ctx, args.state)
         ctx.close()
         browser.close()
 

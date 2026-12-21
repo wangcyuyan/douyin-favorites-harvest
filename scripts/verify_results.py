@@ -40,7 +40,8 @@ def check_item(item_dir):
     if not checks["transcript_exists"]:
         return False, checks
     try:
-        text = open(tp, encoding="utf-8").read()
+        with open(tp, encoding="utf-8") as f:
+            text = f.read()
         checks["utf8_ok"] = "\ufffd" not in text      # 无替换字符乱码
     except Exception:
         checks["utf8_ok"] = False
@@ -58,7 +59,8 @@ def check_summary(path):
     h = {"exists": os.path.exists(path)}
     if not h["exists"]:
         return False, h
-    text = open(path, encoding="utf-8").read()
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
     h["size_bytes"] = os.path.getsize(path)
     h["min_chars"] = len(text) >= 500
     h["has_tiers"] = ("🌟" in text or "重要" in text) and "一般" in text
@@ -96,7 +98,8 @@ def verify(src, ids, html_path=None, summary_path=None):
     done_path = os.path.join(src, ".done.json")
     cache_issues = []
     if os.path.exists(done_path):
-        done = json.load(open(done_path, encoding="utf-8"))
+        with open(done_path, encoding="utf-8") as f:
+            done = json.load(f)
         for vid in done:
             if vid not in covered:
                 cache_issues.append(f"幽灵缓存记录: {vid}")
@@ -114,7 +117,8 @@ def verify(src, ids, html_path=None, summary_path=None):
         h = {"exists": os.path.exists(html_path)}
         if h["exists"]:
             h["size_bytes"] = os.path.getsize(html_path)
-            content = open(html_path, encoding="utf-8").read()
+            with open(html_path, encoding="utf-8") as f:
+                content = f.read()
             h["articles"] = content.count("<article")
             h["size_ok"] = h["size_bytes"] > 10240
             h["articles_match"] = h["articles"] >= len(ids)
@@ -150,8 +154,8 @@ def verify(src, ids, html_path=None, summary_path=None):
             results["pass"] = False
 
     results["report_path"] = os.path.join(src, "验证报告.json")
-    json.dump(results, open(results["report_path"], "w", encoding="utf-8"),
-              ensure_ascii=False, indent=1)
+    with open(results["report_path"], "w", encoding="utf-8") as f:
+        json.dump(results, f, ensure_ascii=False, indent=1)
 
     log("=" * 56)
     log("验证闭环（机械化质量关卡）")

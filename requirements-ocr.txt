@@ -1,0 +1,3 @@
+# 可选：配图文字 OCR（不安装则自动跳过 OCR，不影响主流程）
+-r requirements.txt
+rapidocr_onnxruntime>=1.3
